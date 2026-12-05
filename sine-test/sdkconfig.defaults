@@ -1,0 +1,11 @@
+CONFIG_FREERTOS_HZ=1000
+# Logs on UART0 (GPIO20/21), mirrored to the USB Serial/JTAG port by
+# default, so `idf.py monitor` works on either C3 USB port.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+# Performance build; not critical for a sine tone, but keeps the tone
+# generation cheap even on the single 160 MHz core.
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+# ESP32-C3: single RISC-V core, 160 MHz maximum.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_160=y
+# Typical ESP32-C3 module.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
