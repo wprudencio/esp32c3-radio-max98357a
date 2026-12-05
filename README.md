@@ -105,7 +105,7 @@ radio: stats: ring=... min=... (..%) net=... dec=... mp3=..f/s underruns=0 resyn
 
 On the single-core C3, watch `underruns` and the resampler/net timing lines if
 audio stutters. The network task still has the same priority as the player, and
-the I2S DMA plus the 12 KB prebuffer cover normal Wi-Fi jitter.
+the I2S DMA plus the 24 KB prebuffer cover normal Wi-Fi jitter.
 
 ## 🎧 Stereo option
 

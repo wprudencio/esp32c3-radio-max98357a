@@ -114,14 +114,15 @@ static void log_heap(const char *where)
 #define OUT_BIT_RES         16
 
 /* PCM ring buffer: decoded 44.1 kHz stereo 16-bit samples.
- * No PSRAM on the C3, so this lives in internal SRAM: 32 KB ~= 170 ms
- * of audio at 192 kB/s. */
-#define PCM_RING_BYTES      (32 * 1024)
+ * No PSRAM on the C3, so this lives in internal SRAM: 64 KB ~= 340 ms
+ * of audio at 176 kB/s. Wi-Fi hiccups longer than this are heard as
+ * cuts; at 32 KB (~170 ms) occasional blips still got through. */
+#define PCM_RING_BYTES      (64 * 1024)
 
 /* Playback only starts once this much decoded audio is buffered (and
  * re-buffers to this level after an underrun), so Wi-Fi jitter never
- * starves the I2S DMA stream. 12 KB ~= 64 ms of audio. */
-#define PCM_PREBUFFER_BYTES (12 * 1024)
+ * starves the I2S DMA stream. 24 KB ~= 136 ms of audio. */
+#define PCM_PREBUFFER_BYTES (24 * 1024)
 
 /* HTTP chunk pulled from the network per read */
 #define HTTP_CHUNK_BYTES    2048
@@ -198,6 +199,7 @@ static EventGroupHandle_t s_wifi_events;
  * 32-bit writes are atomic on these cores, so no locking for these. */
 static volatile uint32_t s_stat_frames;    /* decoded MP3 frames        */
 static volatile uint32_t s_stat_underruns; /* PCM ring ran dry         */
+static volatile uint32_t s_stat_stalls;   /* partial chunk: 100ms dry spell */
 static volatile uint32_t s_stat_resyncs;   /* decoder parse-error skips */
 static volatile uint32_t s_stat_drops;     /* chunks dropped on write   */
 static volatile uint32_t s_stat_min_ring;  /* min PCM ring fill (bytes) */
@@ -939,6 +941,13 @@ static void player_task(void *arg)
             memset(chunk, 0, sizeof(chunk));
             have = sizeof(chunk);
             ESP_LOGW(TAG, "PCM ring underrun, re-buffering");
+        } else if (have < sizeof(chunk)) {
+            /* Ran dry mid-chunk but not empty: played what was there.
+             * audible as a tiny cut if the DMA queue drained meanwhile. */
+            s_stat_stalls++;
+            ESP_LOGW(TAG, "PCM stall: partial chunk %u/%u bytes, ring=%u",
+                     (unsigned)have, (unsigned)sizeof(chunk),
+                     (unsigned)xStreamBufferBytesAvailable(s_pcm));
         }
 
         if (!i2s_write_pcm(chunk, have)) {
@@ -959,13 +968,14 @@ static void player_task(void *arg)
             uint32_t dt = (now - last_stats) / pdMS_TO_TICKS(1000) ?: 1;
             ESP_LOGI(TAG,
                      "stats: ring=%u min=%u (%u%%) net=%uB/s dec=%uB/s mp3=%.1ff/s "
-                     "underruns=%u resyncs=%u drops=%u",
+                     "underruns=%u stalls=%u resyncs=%u drops=%u",
                      (unsigned)avail, (unsigned)s_stat_min_ring,
                      (unsigned)((uint64_t)s_stat_min_ring * 100 / PCM_RING_BYTES),
                      (unsigned)((s_stat_net - last_net) / dt),
                      (unsigned)((s_stat_dec_in - last_dec) / dt),
                      (float)(s_stat_frames - last_frames) / (float)dt,
-                     (unsigned)s_stat_underruns, (unsigned)s_stat_resyncs,
+                     (unsigned)s_stat_underruns, (unsigned)s_stat_stalls,
+                     (unsigned)s_stat_resyncs,
                      (unsigned)s_stat_drops);
             last_net = s_stat_net;
             last_dec = s_stat_dec_in;
